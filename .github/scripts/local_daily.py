@@ -4,6 +4,7 @@ import contextlib
 import json
 import logging
 import os
+from datetime import date
 from pathlib import Path
 import re
 import sqlite3
@@ -16,16 +17,33 @@ class ReportError(Exception):
     """A fixed message safe to show on the public run page."""
 
 
+def brief_report(records):
+    """Display evidence and risk; omit default action labels from the full template."""
+    sections = [f"## 自选股技术摘要 · {date.today().isoformat()}"]
+    for row in records:
+        summary = row.get("analysis_summary")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ReportError("报告缺少技术摘要。")
+        label = f"{row.get('name', '')} ({row['code']})"
+        lines = [f"### {label}", summary]
+        for key, title in (("technical_analysis", "技术面"), ("risk_warning", "风险")):
+            value = row.get(key)
+            if isinstance(value, str) and value.strip():
+                lines.append(f"**{title}** {value}")
+        sections.append("\n\n".join(lines))
+    return "\n\n".join(sections)
+
+
 def verify_analysis(output, status, db_path, report_path, sample):
     if status:
         raise ReportError("分析进程退出异常，请检查依赖、配置或数据源。")
     if "所有相关市场均为非交易日" in output and not sample:
         return False
     if not report_path.is_file() or not db_path.is_file():
-        if "AI 分析" in output and "失败" in output:
-            raise ReportError("本地模型调用失败，未发送报告。")
         if "解析失败" in output or "invalid JSON" in output:
             raise ReportError("本地模型返回格式不符合要求，未发送报告。")
+        if re.search(r"AI 分析 .*失败", output):
+            raise ReportError("本地模型调用失败，未发送报告。")
         if "数据获取失败" in output:
             raise ReportError("免费行情接口未返回可用数据，未发送报告。")
         raise ReportError("没有生成可验证的个股报告，未发送。")
@@ -33,10 +51,14 @@ def verify_analysis(output, status, db_path, report_path, sample):
         rows = db.execute("SELECT raw_result FROM analysis_history").fetchall()
     if not rows or not report_path.read_text(encoding="utf-8").strip():
         raise ReportError("缺少分析结果，未发送。")
+    records = []
     for (raw,) in rows:
         record = json.loads(raw)
         if not (record.get("success") and record.get("model_used") and record.get("raw_response")):
             raise ReportError("未能确认本地模型生成了有效报告。")
+        records.append(record)
+    if os.getenv("LOCAL_CPU_BRIEF") == "true":
+        report_path.write_text(brief_report(records), encoding="utf-8")
     if re.search(r"成功: \d+, 失败: [1-9]", output):
         print("::warning::部分标的未能分析，报告只包含成功的标的。")
     return True
@@ -52,7 +74,7 @@ def analyze(sample):
         raise ReportError("模型服务必须位于运行器本机。")
     if not os.environ.get("OPENAI_MODEL") or Path(".env").exists():
         raise ReportError("本地模型配置缺失或存在额外配置文件。")
-    command = [sys.executable, "main.py", "--no-notify"]
+    command = [sys.executable, "-u", "main.py", "--no-notify"]
     if sample:
         os.environ["STOCK_LIST"] = stocks[0]
         command.extend(["--force-run", "--no-market-review"])
@@ -60,10 +82,21 @@ def analyze(sample):
     os.environ["DATABASE_PATH"] = str(db_path)
     if db_path.exists() or any(Path("reports").glob("*.md")):
         raise ReportError("工作区中有旧报告，已停止以避免重复推送。")
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            encoding="utf-8", errors="replace", check=False)
+    # Only emit fixed stage names; never forward the application's raw output.
+    markers = {"===== 开始分析": "开始采集行情", "[LLM调用]": "开始本地推理",
+               "[LLM返回]": "收到本地模型输出", "===== 分析完成": "开始生成报告"}
+    diagnostic = []
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", errors="replace") as proc:
+        for line in proc.stdout:
+            for marker in list(markers):
+                if marker in line:
+                    print(markers.pop(marker), flush=True)
+            if any(token in line for token in ("所有相关市场均为非交易日", "AI 分析 ", "失败:",
+                                               "解析失败", "invalid JSON", "数据获取失败")):
+                diagnostic.append(line)
     report = next(Path("reports").glob("report_*.md"), Path("reports/missing"))
-    if not verify_analysis(result.stdout, result.returncode, db_path, report, sample):
+    if not verify_analysis("\n".join(diagnostic), proc.returncode, db_path, report, sample):
         print("相关市场休市，已跳过。")
         return
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:

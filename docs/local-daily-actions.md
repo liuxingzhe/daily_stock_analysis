@@ -8,8 +8,14 @@
 
 在 Actions 页面可停用新工作流。恢复旧版前应先核对旧版 API 计费、公开日志及报告上传策略，移除该模型变量后再手动启用旧版。公开仓库长期没有活动时，GitHub 可能停用定时任务，请留意通知。
 
+### CPU 耗时控制
+
+此工作流启用可选的 `LOCAL_CPU_BRIEF=true`，将中文个股分析输入限制为行情和趋势快照，输出限制为 512 个 token。群消息展示技术摘要、量价与风险，省略完整模板的默认操作建议。该选项默认关闭，仅适用于本机回环地址。公开日志只显示固定的进度标签。
+
 ## English
 
 Set the repository secrets `STOCK_LIST`, `DINGTALK_WEBHOOK_URL` and `DINGTALK_SECRET`. Set the Actions variable `LLM_OLLAMA_MODELS` to one local Ollama tag (see above). The optional `ANALYSIS_TIMEOUT_MINUTES` defaults to 60. Enable `01-daily-local.yml` and leave the original workflow disabled. A non-empty model variable also gates the original job.
 
 The weekday schedule queues at 10:00 UTC and applies the existing trading calendar. Manual sample mode forces just the first watchlist entry and sends a labeled test to DingTalk. The CPU model is local to the ephemeral runner, with no paid API fallback. Public search, chip distribution and fundamental aggregation are disabled. Only validated stock reports are forwarded, with any available market review, without publishing raw logs or reports. Partial failures can omit symbols. Disable the local workflow to stop. Before re-enabling the original workflow, review possible costs and public artifacts, then remove the model variable.
+
+The workflow enables `LOCAL_CPU_BRIEF=true` (off by default). Chinese stock analysis over loopback uses a compact price and trend snapshot and a 512-token response budget. The message shows a technical summary and risks without template-generated trading labels.

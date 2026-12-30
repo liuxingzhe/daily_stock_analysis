@@ -48,6 +48,26 @@ class DailyTests(unittest.TestCase):
         with self.assertRaises(runner.ReportError):
             self.verify()
 
+    def test_brief_is_a_summary_not_a_default_trade_signal(self):
+        report = runner.brief_report([dict(code="TEST", analysis_summary="样例摘要",
+                                           operation_advice="fallback", technical_analysis="量价",
+                                           risk_warning="风险说明")])
+        self.assertIn("样例摘要", report)
+        self.assertIn("量价", report)
+        self.assertIn("风险说明", report)
+        self.assertNotIn("fallback", report)
+        with self.assertRaises(runner.ReportError):
+            runner.brief_report([{"code": "TEST"}])
+
+    def test_brief_prompt_only_uses_market_fields(self):
+        from src.core.local_daily_prompt import snapshot
+
+        text = snapshot({"today": {"close": 15.8, "other": "private"}, "news": "private",
+                         "trend_analysis": {"ma_alignment": "排列"}, "realtime": None})
+        self.assertIn("15.8", text)
+        self.assertIn("排列", text)
+        self.assertNotIn("private", text)
+
     def test_trading_day_and_sample(self):
         message = "今日所有相关市场均为非交易日，跳过执行。"
         self.assertFalse(self.verify(message))

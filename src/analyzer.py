@@ -3500,6 +3500,15 @@ class GeminiAnalyzer:
                 report_language=report_language,
                 analysis_context_pack_summary=analysis_context_pack_summary,
             )
+            compact = (
+                getattr(config, "local_cpu_brief", False) is True
+                and report_language == "zh"
+                and (config.openai_base_url or "").startswith("http://127.0.0.1:")
+            )
+            if compact:
+                from src.core.local_daily_prompt import SYSTEM, snapshot
+
+                system_prompt, prompt = SYSTEM, snapshot(context)
             legacy_audit_context = {
                 "language": report_language,
                 "market_group": _legacy_market_group(code),
@@ -3544,7 +3553,7 @@ class GeminiAnalyzer:
             # 设置生成配置
             generation_config = {
                 "temperature": config.llm_temperature,
-                "max_output_tokens": 8192,
+                "max_output_tokens": 512 if compact else 8192,
             }
 
             logger.info(f"[LLM调用] 开始调用 {model_name}...")

@@ -65,6 +65,7 @@ jobs:
 
       - name: 生成并核验报告
         id: analyze
+        timeout-minutes: ${{ inputs.sample && 10 || fromJSON(vars.ANALYSIS_TIMEOUT_MINUTES || '60') }}
         env:
           STOCK_LIST: ${{ secrets.STOCK_LIST }}
           OPENAI_MODEL: ${{ vars.LLM_OLLAMA_MODELS }}
@@ -76,11 +77,13 @@ jobs:
           ENABLE_CHIP_DISTRIBUTION: 'false'
           ENABLE_FUNDAMENTAL_PIPELINE: 'false'
           DAILY_MARKET_CONTEXT_ENABLED: 'false'
-          REPORT_INTEGRITY_RETRY: '0'
+          LOCAL_CPU_BRIEF: 'true'
+          REPORT_INTEGRITY_ENABLED: 'false'
+          EFINANCE_CALL_TIMEOUT: '10'
           LLM_TEMPERATURE: '0.2'
           REPORT_TYPE: simple
           REALTIME_SOURCE_PRIORITY: tencent,akshare_sina,efinance,akshare_em
-        run: python .github/scripts/local_daily.py analyze
+        run: python -u .github/scripts/local_daily.py analyze
 
       - name: 发送到已配置的钉钉群
         if: steps.analyze.outputs.ready == 'true'

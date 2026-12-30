@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- [改进] 为运行器本地中文模型提供可选的短行情快照和技术摘要，控制 CPU 推理时长，仅在公开日志中显示固定阶段名称。
+
 - [改进] 新增仅使用运行器本地模型的工作日分析任务，隔离自选股和钉钉凭据，核验有效报告后再发送，默认不上传报告与原始日志。
 
 - [新功能] Agent Chat 按会话持久化 Skill 选择，支持刷新和会话切换恢复，并区分省略 `skills`、显式空列表与非空选择；无持久化状态的历史会话继续使用运行时默认且不会被静默转为显式选择，复用分析 `context` 中残留的 legacy `skills` / `strategies` 也不会覆盖顶层三态或会话状态，非空但全部无效的 Skill 请求不会被当成显式空列表并清空既有选择
