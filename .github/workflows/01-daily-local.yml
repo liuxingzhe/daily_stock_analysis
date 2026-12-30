@@ -1,0 +1,94 @@
+name: 每日股票分析 · 本地模型
+
+on:
+  schedule:
+    - cron: '0 10 * * 1-5'  # 北京时间周一至周五 18:00
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: '仅试跑首只自选股并发送标注为试运行的报告（跳过休市判断）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stock-analysis
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(vars.ANALYSIS_TIMEOUT_MINUTES || '60') }}
+    env:
+      TZ: Asia/Shanghai
+      PYTHONUTF8: '1'
+      PYTHONPATH: ${{ github.workspace }}
+      SAMPLE: ${{ inputs.sample && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 安装分析依赖
+        run: |
+          python -m pip install --quiet -r requirements.txt
+          python -c "import futu"
+
+      - name: 在临时运行器加载本地模型
+        id: model
+        env:
+          MODEL: ${{ vars.LLM_OLLAMA_MODELS }}
+        run: |
+          set -euo pipefail
+          [[ "$MODEL" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*:[a-zA-Z0-9._-]+$ && "$MODEL" != *cloud* ]] || {
+            echo "::error::请将 LLM_OLLAMA_MODELS 设置为一个本地模型标签"; exit 1;
+          }
+          # Official ollama/ollama 0.17.7. Only expose the ephemeral service on loopback.
+          docker run --rm -d --name dsa-model -p 127.0.0.1::11434 \
+            -e OLLAMA_NO_CLOUD=1 -e OLLAMA_CONTEXT_LENGTH=16384 \
+            -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_KEEP_ALIVE=-1 \
+            ollama/ollama@sha256:0ff452f6a4c3c5bb4ab063a1db190b261d5834741a519189ed5301d50e4434d1
+          base="http://$(docker port dsa-model 11434/tcp)"
+          curl -fsS --retry 8 --retry-connrefused "$base/api/version"
+          curl -fsS --max-time 600 --retry 2 -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$MODEL\",\"stream\":false}" "$base/api/pull" | jq -e '.status == "success"'
+          curl -fsS --max-time 120 -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$MODEL\",\"stream\":false}" "$base/api/generate" | jq -e '.done'
+          echo "endpoint=$base/v1" >> "$GITHUB_OUTPUT"
+
+      - name: 生成并核验报告
+        id: analyze
+        env:
+          STOCK_LIST: ${{ secrets.STOCK_LIST }}
+          OPENAI_MODEL: ${{ vars.LLM_OLLAMA_MODELS }}
+          OPENAI_BASE_URL: ${{ steps.model.outputs.endpoint }}
+          OPENAI_API_KEY: ollama-local
+          AGENT_MODE: 'false'
+          MAX_WORKERS: '1'
+          SEARXNG_PUBLIC_INSTANCES_ENABLED: 'false'
+          ENABLE_CHIP_DISTRIBUTION: 'false'
+          ENABLE_FUNDAMENTAL_PIPELINE: 'false'
+          DAILY_MARKET_CONTEXT_ENABLED: 'false'
+          REPORT_INTEGRITY_RETRY: '0'
+          LLM_TEMPERATURE: '0.2'
+          REPORT_TYPE: simple
+          REALTIME_SOURCE_PRIORITY: tencent,akshare_sina,efinance,akshare_em
+        run: python .github/scripts/local_daily.py analyze
+
+      - name: 发送到已配置的钉钉群
+        if: steps.analyze.outputs.ready == 'true'
+        env:
+          DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+        run: python .github/scripts/local_daily.py deliver
+
+      - name: 关闭临时模型
+        if: always()
+        run: docker rm -f dsa-model >/dev/null 2>&1 || true

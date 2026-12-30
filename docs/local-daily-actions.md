@@ -1,0 +1,15 @@
+# 本地模型每日分析 / Daily analysis on the runner
+
+在 GitHub 仓库中打开 **Settings → Secrets and variables → Actions**。将 `STOCK_LIST`、`DINGTALK_WEBHOOK_URL`、`DINGTALK_SECRET` 存到 Secrets，在 Variables 中将 `LLM_OLLAMA_MODELS` 设为单个本地模型标签，例如 `qwen3:4b-instruct-2507-q4_K_M`。可选变量 `ANALYSIS_TIMEOUT_MINUTES` 默认 60。不要将自选股或机器人地址写进仓库文件。
+
+在 Actions 启用「每日股票分析 · 本地模型」并保持原版「每日股票分析」停用。非空的模型变量也会跳过旧工作流。点击 Run workflow 并勾选试运行时，仅分析第一只股票并向已配置的钉钉群发送一份标有试运行的报告。常规任务于周一到周五北京时间 18:00 排队，使用交易日过滤和完整的自选列表，行情源和排队情况可能造成延迟。全部休市时跳过。
+
+执行器按次启动 CPU 版 Ollama，只监听回环地址，不注入云端模型密钥，也没有付费模型回退。模型运行结束后销毁。分析沿用 `main.py --no-notify`，禁用公共搜索、筹码和基本面聚合，减轻免费接口和 CPU 的负担。仅将生成的报告发送给签名钉钉机器人，不上传原始日志和报告。仓库公开时执行状态仍然公开。若无新鲜的有效个股报告，任务不会发送；部分失败时只发送成功的标的。接口响应成功不代表群成员已阅读。
+
+在 Actions 页面可停用新工作流。恢复旧版前应先核对旧版 API 计费、公开日志及报告上传策略，移除该模型变量后再手动启用旧版。公开仓库长期没有活动时，GitHub 可能停用定时任务，请留意通知。
+
+## English
+
+Set the repository secrets `STOCK_LIST`, `DINGTALK_WEBHOOK_URL` and `DINGTALK_SECRET`. Set the Actions variable `LLM_OLLAMA_MODELS` to one local Ollama tag (see above). The optional `ANALYSIS_TIMEOUT_MINUTES` defaults to 60. Enable `01-daily-local.yml` and leave the original workflow disabled. A non-empty model variable also gates the original job.
+
+The weekday schedule queues at 10:00 UTC and applies the existing trading calendar. Manual sample mode forces just the first watchlist entry and sends a labeled test to DingTalk. The CPU model is local to the ephemeral runner, with no paid API fallback. Public search, chip distribution and fundamental aggregation are disabled. Only validated stock reports are forwarded, with any available market review, without publishing raw logs or reports. Partial failures can omit symbols. Disable the local workflow to stop. Before re-enabling the original workflow, review possible costs and public artifacts, then remove the model variable.
