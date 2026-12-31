@@ -56,6 +56,29 @@ class TestDingtalkSender(unittest.TestCase):
             self.assertLessEqual(len(payload['markdown']['title']), 120)
 
     @patch("src.notification_sender.dingtalk_sender.requests.post")
+    @patch("src.notification_sender.dingtalk_sender.time.sleep")
+    def test_keyword_on_every_chunk(self, _, mock_post):
+        self.config.dingtalk_webhook_keyword = "  例行摘要  "
+        mock_post.return_value.json.return_value = {"errcode": 0}
+        self.assertTrue(DingtalkSender(self.config).send_to_dingtalk("内容" * 4000, "标题"))
+        self.assertGreater(mock_post.call_count, 1)
+        for call in mock_post.call_args_list:
+            markdown = call.kwargs["json"]["markdown"]
+            self.assertIn("【例行摘要】", markdown["title"])
+            self.assertIn("【例行摘要】", markdown["text"])
+
+    @patch("src.notification_sender.dingtalk_sender.requests.post")
+    def test_rejection_never_echoes_url_or_response(self, mock_post):
+        mock_post.return_value.json.return_value = {"errcode": 310000, "errmsg": "keywords missing test_token"}
+        with self.assertLogs("src.notification_sender.dingtalk_sender", level="ERROR") as logs:
+            self.assertFalse(self.sender.send_to_dingtalk("内容" * 4000))
+            self.assertIn("DINGTALK_WEBHOOK_KEYWORD", self.sender.last_error)
+            mock_post.assert_called_once()
+            mock_post.side_effect = Exception(self.config.dingtalk_webhook_url)
+            self.assertFalse(self.sender.send_to_dingtalk("内容"))
+        self.assertNotIn("test_token", self.sender.last_error + str(logs.output))
+
+    @patch("src.notification_sender.dingtalk_sender.requests.post")
     def test_send_api_error(self, mock_post):
         mock_response = MagicMock()
         mock_response.json.return_value = {"errcode": 310000, "errmsg": "invalid token"}

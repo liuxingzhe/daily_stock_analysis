@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -48,6 +49,24 @@ class DailyTests(unittest.TestCase):
         with self.assertRaises(runner.ReportError):
             self.verify()
 
+    @patch.dict("os.environ", {"LOCAL_CPU_BRIEF": "true"})
+    def test_partial_delivery_is_rebuilt_exclusively_from_valid_rows(self):
+        self.write(False)
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        row = {"code": "TEST", "success": True, "model_used": "local",
+               "raw_response": "generated", "analysis_summary": "样例摘要"}
+        for raw in ("invalid json", json.dumps(row), json.dumps(dict(row, code="EXCLUDED", analysis_summary=""))):
+            db.execute("INSERT INTO analysis_history VALUES (?)", (raw,))
+        db.commit()
+        self.assertTrue(self.verify())
+        text = self.report.read_text(encoding="utf-8")
+        self.assertIn("仅展示有效结果", text)
+        self.assertIn("样例摘要", text)
+        self.assertNotIn("local report", text)
+        self.assertNotIn("EXCLUDED", text)
+        self.assertNotIn("generated", text)
+
     def test_brief_is_a_summary_not_a_default_trade_signal(self):
         report = runner.brief_report([dict(code="TEST", analysis_summary="样例摘要",
                                            operation_advice="fallback", technical_analysis="量价",
@@ -85,6 +104,7 @@ class DailyTests(unittest.TestCase):
         self.assertNotIn("DINGTALK", str(analyze))
         delivery = next(step for step in steps if step.get("run", "").endswith(" deliver"))
         self.assertIn("outputs.ready", delivery["if"])
+        self.assertIn("DINGTALK_WEBHOOK_KEYWORD", delivery["env"])
         self.assertNotIn("STOCK_LIST", str(delivery))
 
 

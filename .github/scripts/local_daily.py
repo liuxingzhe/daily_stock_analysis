@@ -51,15 +51,30 @@ def verify_analysis(output, status, db_path, report_path, sample):
         rows = db.execute("SELECT raw_result FROM analysis_history").fetchall()
     if not rows or not report_path.read_text(encoding="utf-8").strip():
         raise ReportError("缺少分析结果，未发送。")
+    brief = os.getenv("LOCAL_CPU_BRIEF") == "true"
     records = []
     for (raw,) in rows:
-        record = json.loads(raw)
-        if not (record.get("success") and record.get("model_used") and record.get("raw_response")):
-            raise ReportError("未能确认本地模型生成了有效报告。")
+        try:
+            record = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(record, dict) or not (record.get("success") and
+                record.get("model_used") and record.get("raw_response")):
+            continue
+        if brief and (not record.get("code") or not isinstance(record.get("analysis_summary"), str)
+                      or not record["analysis_summary"].strip()):
+            continue
         records.append(record)
-    if os.getenv("LOCAL_CPU_BRIEF") == "true":
-        report_path.write_text(brief_report(records), encoding="utf-8")
-    if re.search(r"成功: \d+, 失败: [1-9]", output):
+    partial = len(records) != len(rows) or bool(re.search(r"成功: \d+, 失败: [1-9]", output))
+    if not records or (partial and not brief):
+        raise ReportError("未能确认本地模型生成了有效报告。")
+    if brief:
+        # Rebuild using only validated rows. Never forward the unfiltered original.
+        report = brief_report(records)
+        if partial:
+            report = "部分标的未通过校验，以下仅展示有效结果。\n\n" + report
+        report_path.write_text(report, encoding="utf-8")
+    if partial:
         print("::warning::部分标的未能分析，报告只包含成功的标的。")
     return True
 
@@ -108,6 +123,7 @@ def deliver(sample):
     from src.notification_sender.dingtalk_sender import DingtalkSender
 
     config = SimpleNamespace(dingtalk_webhook_url=os.environ.get("DINGTALK_WEBHOOK_URL"),
+                             dingtalk_webhook_keyword=os.environ.get("DINGTALK_WEBHOOK_KEYWORD"),
                              dingtalk_secret=os.environ.get("DINGTALK_SECRET"))
     if not config.dingtalk_webhook_url or not config.dingtalk_secret:
         raise ReportError("缺少钉钉机器人地址或签名密钥。")
@@ -120,8 +136,9 @@ def deliver(sample):
         for review in sorted(Path("reports").glob("market_review_*.md")):
             parts.append(review.read_text(encoding="utf-8"))
     title = "股票分析 · 试运行" if sample else "每日股票分析"
-    if not DingtalkSender(config).send_to_dingtalk("\n\n---\n\n".join(parts), title):
-        raise ReportError("钉钉未确认完整送达，请检查机器人和签名。")
+    sender = DingtalkSender(config)
+    if not sender.send_to_dingtalk("\n\n---\n\n".join(parts), title):
+        raise ReportError(f"钉钉未确认完整送达。{sender.last_error}")
     print("钉钉接口已确认接收所有消息分段。")
 
 

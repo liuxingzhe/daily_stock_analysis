@@ -90,6 +90,7 @@ jobs:
         env:
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+          DINGTALK_WEBHOOK_KEYWORD: ${{ secrets.DINGTALK_WEBHOOK_KEYWORD }}
         run: python .github/scripts/local_daily.py deliver
 
       - name: 关闭临时模型

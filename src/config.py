@@ -1040,6 +1040,7 @@ class Config:
     feishu_webhook_keyword: Optional[str] = None  # 自定义机器人关键词（可选）
     dingtalk_webhook_url: Optional[str] = None
     dingtalk_secret: Optional[str] = None
+    dingtalk_webhook_keyword: Optional[str] = None
 
     # 飞书应用机器人（App Bot）通知
     feishu_chat_id: Optional[str] = None  # 目标群会话 chat_id（群聊模式），或用户 open_id（P2P 模式）
@@ -1997,6 +1998,7 @@ class Config:
             feishu_webhook_keyword=os.getenv('FEISHU_WEBHOOK_KEYWORD'),
             dingtalk_webhook_url=os.getenv('DINGTALK_WEBHOOK_URL'),
             dingtalk_secret=os.getenv('DINGTALK_SECRET'),
+            dingtalk_webhook_keyword=os.getenv('DINGTALK_WEBHOOK_KEYWORD'),
             
 
             feishu_chat_id=os.getenv('FEISHU_CHAT_ID'),
