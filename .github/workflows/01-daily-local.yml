@@ -2,7 +2,7 @@ name: 每日股票分析 · 本地模型
 
 on:
   schedule:
-    - cron: '0 10 * * 1-5'  # 北京时间周一至周五 18:00
+    - cron: '30 0,3,7 * * 1-5'  # 北京时间周一至周五 08:30、11:30、15:30
   workflow_dispatch:
     inputs:
       sample:
